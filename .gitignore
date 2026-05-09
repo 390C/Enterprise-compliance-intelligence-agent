@@ -1,0 +1,15 @@
+venv/
+env/
+Lib/
+Scripts/
+Include/
+
+__pycache__/
+*.pyc
+
+.idea/
+.vscode/
+
+node_modules/
+
+.env
