@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Company LLM Wiki — Karpathy Pattern
 **Stack:** LM Studio + PyMuPDF + Tesseract OCR + Pure Markdown (NO vector DB)
 **Hardware:** Windows, 8GB GPU + 128GB RAM — fully offline after install
@@ -102,3 +103,7 @@ streamlit run app.py
 # 8. Weekly: run health check
 python lint.py
 ```
+=======
+# Enterprise-compliance-intelligence-agent
+Multi-agent document auditing beyond RAG
+>>>>>>> e26aff4dc8cfc4fab753729871ee77a14016d0dd
