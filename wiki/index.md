@@ -1,32 +1,32 @@
-```markdown
-# Company Wiki Index
-Last updated: 2026-05-02 | Total articles: 9
+# Enterprise Procurement Intelligence
+Last updated: 2026-05-10 | Total articles: 12
 
-## Policies
-- [Document Metadata — Cloud Strategy](articles/document_metadata.md)  
-  *Keywords:* reviewer, reviewed by, approver, approved by, prepared by, author, revision, rev no, version, date of issue, document number, document title, effective date, valid from  
+## Vendor Details
+- [Vendor Information and Registration](articles/vendor_details.md) — The document contains various codes and symbols. The vendor's registration details, contact information, and bank details. | Keywords: vendor details, supplier info, company registration, vendor contact, bank details
 
-- [Corporate Information System Security Policy (BHEL)](articles/isms-00-aa-001-2025-isms_policy.md)  
-  *Keywords:* corporate information security, ISMS policy, BHEL security policy, information security management system, cyber risk management, crisis management group, CISSF, ISSO, IT security compliance  
+## Pricing & Line Items
+- [Unit Prices, Quantities, and Totals in Procurement](articles/pricing_and_line_items.md) — The procurement brochure outlines the importance of unit prices, quantities, and totals in the procurement process. | Keywords: unit price, quantity, total cost, taxes, procurement pricing, vendor quote
 
-- [ISMS Manual – Full Document Overview](articles/isms-01-aa-001(isms_manual).md)  
-  *Keywords:* ISMS manual, information security management system, BHEL ISMS, ISO/IEC 27001, security controls, risk assessment, internal audit, continual improvement, policy, scope, leadership, planning, support, operation, performance evaluation, improvement  
+## Payment Terms
+- [Payment Terms and Schedules](articles/payment_terms_and_schedules.md) — The payment terms and schedules are outlined in the brochure, including the due date, credit period, and payment conditions. | Keywords: payment terms, payment schedules, invoice, due date, credit period, payment conditions
 
-- [Business Continuity Management Framework](articles/isms-02-aa-003(businesscontinuitymanagement).md)  
-  *Keywords:* business continuity, BCP framework, critical IT services, recovery point objective, recovery time objective, BHEL units, SOP, testing schedule, revision history  
+## Delivery & Penalties
+- [Delivery Timelines and Penalties for Non-Delivery](articles/delivery_timelines_and_penalties.md) — The delivery timelines and penalties for non-delivery are outlined in the procurement brochure. | Keywords: delivery timelines, non-delivery penalties, vendor delivery, supply chain management, logistics
 
-- [Risk Management Framework (ISMS‑02‑AA‑004)](articles/isms-02-aa-004(riskmanagement).md)  
-  *Keywords:* risk management, identification, assessment, treatment, monitoring, mitigation, residual risk, risk register, controls  
+## Compliance & Legal
+- [Warranties, Indemnities, and Governing Law](articles/compliance_clauses.md) — The brochure outlines the terms and conditions of warranties, indemnities, and governing law, which are essential components of the procurement process. | Keywords: warranties, indemnities, governing law, compliance, legal terms
+- [UN Supplier Code of Conduct](articles/conduct_english.md) — The UN Supplier Code of Conduct is a set of principles that outlines the minimum standards expected of suppliers to the United Nations. | Keywords: UN supplier code, human rights, labor standards, environmental principles, anti-corruption, global compact, business and human rights
 
-- [Secure Software Development Guidelines](articles/isms-02-aa-005(securesoftwaredevtguidelines).md)  
-  *Keywords:* secure software development, coding standards, threat modeling, code review, vulnerability testing, patch management, security training  
+## Eligibility & Evaluation
+- [Eligibility Criteria and Qualification Requirements](articles/eligibility_criteria_and_qualification_requirements.md) — The eligibility criteria and qualification requirements for vendors and suppliers are outlined in the procurement brochure. | Keywords: eligibility criteria, qualification requirements, vendor eligibility, supplier qualification
+- [Evaluation Criteria and Scoring Methods](articles/evaluation_criteria_and_scoring_methods.md) — The evaluation criteria and scoring methods are crucial components of the procurement process, as they help in selecting the best vendor. | Keywords: evaluation criteria, scoring methods, procurement evaluation, vendor selection
 
-- [Data Centre Management Guidelines](articles/isms-02-aa-007(dc_mgmt).md)  
-  *Keywords:* data centre, physical security, environmental control, power backup, fire safety, CCTV surveillance, access control, personnel safety, server redundancy, networking redundancy, cabling standards  
+## Contract Terms
+- [Contract Terms and Conditions](articles/contract_terms_and_conditions.md) — The contract terms and conditions outline the agreement between the vendor and the client, including payment terms, delivery schedule, and other essential clauses. | Keywords: contract terms, contract conditions, vendor agreement, payment terms, delivery schedule
 
-- [Cyber Security User Guidelines](articles/isms-02-aa-008(cybersecurityuserguidelines).md)  
-  *Keywords:* cyber security user guidelines, password policy, device usage, data handling, phishing awareness, incident reporting, mobile device management  
+## Technical Specs
+- [Technical Specifications of the Procurement](articles/technical_specifications.md) — The technical specifications of the procurement include various requirements for the vendor and the product, such as the product features and delivery terms. | Keywords: technical specifications, procurement requirements, vendor details, product features, delivery terms
 
-- [Cloud Strategy Policy (ISMS‑02‑AA‑009)](articles/isms-02-aa-009(cloudstrategy).md)  
-  *Keywords:* cloud strategy, public cloud, private cloud, hybrid cloud, service provider selection, compliance, data residency, cost optimisation, governance
-```
+## Metadata
+- [Document Metadata — Procurement Manual](articles/document_metadata.md) —  | Keywords: document number, tender number, rfq number, po number, revision, version, date of issue, valid until, issued by, approved by, prepared by, reference number, document title, effective date
+- [United Nations Procurement Manual](articles/procurement-manual-english.md) — The United Nations Procurement Manual is a document that details the UN Secretariat’s procurement procedures and processes. | Keywords: procurement manual, UN procurement, procurement procedures, procurement processes, financial regulations, rules, administrative issuances

@@ -1,13 +1,8 @@
-# app.py — BHEL Knowledge Base
-# Best offline RAG: Karpathy Wiki + BM25 Hybrid + Local Reranker
+# app.py — Enterprise Compliance Intelligence Agent
+# BM25 Hybrid + Constitutional AI + Cross-Encoder Rerank
 # Run: streamlit run app.py
 
-# ── Force fully offline mode — prevents sentence-transformers from
-#    trying to reach huggingface.co on every startup ──────────────
 import os
-os.environ["TRANSFORMERS_OFFLINE"] = "1"
-os.environ["HF_DATASETS_OFFLINE"]  = "1"
-os.environ["HF_HUB_OFFLINE"]       = "1"
 import re
 import html as _html
 import numpy as np
@@ -27,12 +22,12 @@ from config import (
 
 client = OpenAI(base_url=LM_STUDIO_BASE_URL, api_key=LM_STUDIO_API_KEY)
 
-MAX_CHARS_PER_ARTICLE   = 1500  # reduced: cuts prompt tokens → faster with thinking models
+MAX_CHARS_PER_ARTICLE   = 2000   # increased for better explanation answers
 MAX_CANDIDATE_ARTICLES  = 6
 MAX_FINAL_ARTICLES      = 3
 
 st.set_page_config(
-    page_title="BHEL Knowledge Base",
+    page_title="Enterprise Compliance Intelligence Agent",
     page_icon="◈",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -85,11 +80,7 @@ html, body, [data-testid="stApp"] { background-color: #0c0e13 !important; color:
 [data-testid="stChatInput"] textarea { background: transparent !important; color: #ffffff !important; font-family: 'DM Sans', sans-serif !important; font-size: 17px !important; font-weight: 400 !important; }
 [data-testid="stChatInput"] textarea::placeholder { color: #4060a0 !important; }
 
-/* ── CHAT INPUT BAR — FIXED TO BOTTOM ─────────────────────────────────────
-   Root cause of "moving up" bug: inside st.tabs(), Streamlit renders stBottom
-   INSIDE the tab container div which has overflow:hidden — this breaks
-   position:fixed. JavaScript below moves stBottom to document.body level.
-   ── */
+/* ── CHAT INPUT — FIXED TO BOTTOM ───────────────────────────────────────── */
 [data-testid="stBottom"] {
     position: fixed !important;
     bottom: 0 !important;
@@ -101,11 +92,19 @@ html, body, [data-testid="stApp"] { background-color: #0c0e13 !important; color:
     border-top: 1px solid #1e2535 !important;
     box-shadow: 0 -8px 24px rgba(0,0,0,0.4) !important;
 }
+/* Fix: parent containers must NOT clip fixed children */
+[data-testid="stTabsContent"],
+[data-testid="stVerticalBlock"],
+[data-testid="stTab"],
+div[class*="stVerticalBlock"],
+div[class*="stTabs"] {
+    overflow: visible !important;
+    transform: none !important;
+}
 @media (max-width: 768px) {
     [data-testid="stBottom"] { left: 0 !important; }
 }
 .main .block-container { padding-bottom: 120px !important; }
-#chat-bottom-anchor { height: 1px; }
 
 hr { border-color: #1e2535 !important; }
 ::-webkit-scrollbar { width: 5px; }
@@ -113,6 +112,18 @@ hr { border-color: #1e2535 !important; }
 ::-webkit-scrollbar-thumb { background: #1e2535; border-radius: 3px; }
 .stSpinner > div { border-top-color: #4d7ef7 !important; }
 </style>
+
+<script>
+// Move stBottom to document.body so position:fixed works inside tabs
+(function fixChatBar() {
+    var bar = document.querySelector("[data-testid='stBottom']");
+    if (bar && bar.parentElement !== document.body) {
+        document.body.appendChild(bar);
+    }
+    // Use rAF for smooth continuous fixing (handles Streamlit rerenders)
+    requestAnimationFrame(fixChatBar);
+})();
+</script>
 """, unsafe_allow_html=True)
 
 
@@ -128,7 +139,6 @@ def get_uploaded_docs():
     return sorted([f for f in os.listdir(DOCUMENTS_DIR) if f.lower().endswith(".pdf")])
 
 def list_articles():
-    """Return list of article filenames from the active knowledge source."""
     if KNOWLEDGE_MODE == "raw":
         if not os.path.exists(RAW_DIR): return []
         return sorted([f for f in os.listdir(RAW_DIR) if f.endswith(".md")])
@@ -137,14 +147,12 @@ def list_articles():
         return sorted([f for f in os.listdir(ARTICLES_DIR) if f.endswith(".md")])
 
 def _article_path(fname: str) -> str:
-    """Get full path for an article filename."""
     if KNOWLEDGE_MODE == "raw":
         return os.path.join(RAW_DIR, fname)
     return os.path.join(ARTICLES_DIR, fname)
 
 @st.cache_data(show_spinner=False)
 def load_all_articles() -> dict:
-    """Load all article content into {filename: content}. Cached per session."""
     result = {}
     for fname in list_articles():
         c = read_file(_article_path(fname))
@@ -155,7 +163,6 @@ def load_all_articles() -> dict:
 @st.cache_data(show_spinner=False)
 def get_index():
     if KNOWLEDGE_MODE == "raw":
-        # In raw mode, index is just the list of raw filenames
         files = list_articles()
         return "\n".join(f"- {f}" for f in files) if files else ""
     return read_file(INDEX_FILE)
@@ -167,54 +174,71 @@ def get_schema(): return read_file(AGENTS_FILE)
 # ── LLM caller ────────────────────────────────────────────────────────────────
 
 def strip_thinking(text: str) -> str:
-    """
-    Remove <think>...</think> blocks from Qwen3/DeepSeek-R1 model outputs.
-    These thinking tokens must NEVER appear in answers or selector JSON.
-    Bug: With max_tokens=80, thinking filled all tokens → no JSON output → selector failed.
-    """
-    # Remove full think blocks
     text = re.sub(r'<think>[\s\S]*?</think>', '', text, flags=re.IGNORECASE)
-    # Remove unclosed think blocks (model hit max_tokens mid-think)
     text = re.sub(r'<think>[\s\S]*$', '', text, flags=re.IGNORECASE)
     return text.strip()
 
 
 def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = None) -> str:
+    import time
     max_tokens = max_tokens or QUERY_MAX_TOKENS
-    resp = client.chat.completions.create(
-        model=QUERY_MODEL,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user",   "content": user_prompt},
-        ],
-        temperature=TEMPERATURE,
-        max_tokens=max_tokens,
-    )
-    raw = resp.choices[0].message.content or ""
-    # Always strip thinking tokens — safe for all models (no-op if no think blocks)
-    return strip_thinking(raw).strip()
+    for attempt in range(4):
+        try:
+            resp = client.chat.completions.create(
+                model=QUERY_MODEL,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user",   "content": user_prompt},
+                ],
+                temperature=TEMPERATURE,
+                max_tokens=max_tokens,
+            )
+            raw = resp.choices[0].message.content or ""
+            return strip_thinking(raw).strip()
+        except Exception as e:
+            if "429" in str(e) or "rate" in str(e).lower():
+                wait = 10 * (attempt + 1)
+                time.sleep(wait)
+            else:
+                raise
+    return "Rate limit reached. Please wait a moment and try again."
+
+
+# ── Query type detection ──────────────────────────────────────────────────────
+
+def is_explanation_query(question: str) -> bool:
+    """Detect if user wants a detailed explanation vs a quick fact lookup."""
+    q = question.lower()
+    triggers = [
+        'explain', 'describe', 'elaborate', 'tell me about', 'overview',
+        'summarize', 'detail', 'breakdown', 'walk me through', 'how does',
+        'what are all', 'list all', 'give me all', 'comprehensive',
+        'in detail', 'thoroughly', 'fully explain', 'what are the',
+        'how do', 'what is the process', 'what are the steps',
+        'what are the rules', 'what are the procedures', 'what are the requirements'
+    ]
+    return any(t in q for t in triggers)
 
 
 # ── Off-topic detection ───────────────────────────────────────────────────────
 
 _GREETING_RE = re.compile(
-    r'^(hi|hey|hai|hello|helo|hii|yo|howdy|sup|'
-    r'vanakkam|namaskaram|namaskar|namaste|ayya|anna|'
-    r'salaam|salam|bonjour|hola|ciao)\b', re.IGNORECASE
+    r'^(hi|hey|hai|hello|helo|hii|yo|howdy|sup|vanakkam|namaskaram|namaskar|namaste|salaam)\b',
+    re.IGNORECASE
 )
 _SOCIAL_RE = re.compile(
-    r'^(good\s+(morning|afternoon|evening|night)|'
-    r'thank\s+you|thanks|nandri|romba\s+thanks|'
-    r'ok|okay|great|noted|understood|got\s+it)\b', re.IGNORECASE
+    r'^(good\s+(morning|afternoon|evening|night)|thank\s+you|thanks|ok|okay|great|noted|understood|got\s+it)\b',
+    re.IGNORECASE
 )
 _IDENTITY_RE = re.compile(
-    r'\b(who are you|what are you|introduce yourself|your name|what can you do|'
-    r'are you (a|an) (bot|ai|chatbot|robot|assistant))\b', re.IGNORECASE
+    r'\b(who are you|what are you|introduce yourself|your name|what can you do|are you (a|an) (bot|ai|chatbot|robot|assistant))\b',
+    re.IGNORECASE
 )
 
 GREETING_RESPONSE = (
-    "Hai! I am the BHEL Knowledge Base assistant. "
-    "Ask me anything about BHEL policies, procedures, or internal documents."
+    "Hello! I am the Enterprise Compliance Intelligence Agent. "
+    "I can help you search, compare, and audit procurement and compliance documents. "
+    "Ask me about procurement rules, vendor terms, compliance requirements, or upload documents for comparison."
 )
 
 def is_offtopic(question: str) -> bool:
@@ -228,66 +252,49 @@ def is_offtopic(question: str) -> bool:
 # ── Synonym expansion ─────────────────────────────────────────────────────────
 
 SYNONYM_MAP = {
-    r'\b(reviewer|reviewed by|who reviewed|review authority|review officer)\b':
-        "reviewer reviewed by who reviewed review authority prepared",
-    r'\b(approver|approved by|who approved|approval authority|sanctioned by)\b':
+    r'\b(reviewer|reviewed by|who reviewed|review authority)\b':
+        "reviewer reviewed by who reviewed review authority",
+    r'\b(approver|approved by|who approved|approval authority)\b':
         "approver approved by who approved approval authority",
-    r'\b(author|auther|who wrote|prepared by|who prepared|document author|who created)\b':
+    r'\b(author|prepared by|who prepared|who wrote|document author)\b':
         "author prepared by who prepared who wrote document author",
-    r'\b(rev no|revision|revision number|version|doc version|current version|rev number|revision no)\b':
+    r'\b(rev no|revision|version|current version)\b':
         "revision rev no version document version",
-    r'\b(date of issue|issue date|issued|effective date|valid from|published date|when was)\b':
+    r'\b(date of issue|issue date|effective date|valid from|published date)\b':
         "date of issue effective date issued when published",
-    r'\b(document number|doc no|document id)\b':
-        "document number doc no",
-    r'\b(dro|direct reporting officer|reporting officer|corp office head)\b':
-        "DRO direct reporting officer head of corporate office",
-    r'\b(ciso|chief information security officer|security officer)\b':
-        "CISO chief information security officer",
-    # FIX: internal audit was NOT in synonym map — this caused wrong article selection
-    r'\b(internal audit|audit programme|audit program|audit schedule|audit plan|conduct audit|isms audit)\b':
-        "internal audit programme audit schedule audit plan conduct audit procedure",
-    r'\b(cloud|cloud strategy|cloud computing|deployment model)\b':
-        "cloud strategy cloud computing deployment",
-    r'\b(email|email policy|mail policy|e-mail)\b':
-        "email policy e-mail official correspondence",
-    r'\b(isms manual|isms policy|information security manual|security manual)\b':
-        "ISMS manual information security management system policy",
-    r'\b(management review|review meeting|management review meeting)\b':
-        "management review meeting ISMS review",
-    r'\b(business continuity|bcp|disaster recovery|bcm)\b':
-        "business continuity plan BCP disaster recovery BCM",
-    # Key people / personnel questions — very common failure pattern
-    r'\b(key people|key personnel|key persons|important people|main people|'
-    r'who are the|stakeholders|team members|members of|people involved)\b':
-        "key people personnel roles responsibilities stakeholders team members",
-    # "explain X" type queries — map to overview/scope/summary
-    r'\b(explain|describe|tell me about|overview of|meaning of|definition of|'
-    r'what does|elaborate|detail about|information about)\b':
-        "explain describe overview scope summary definition meaning what is",
-    # Data centre / physical security
-    r'\b(data cent(re|er)|dc management|data center management|dc mgmt)\b':
-        "data centre management DC_Mgmt data center physical security environmental",
-    r'\b(physical security|physical access|access control|cctv|surveillance|biometric)\b':
-        "physical security access control data centre management personnel",
-    r'\b(environmental control|fire safety|server room|network room|noc room)\b':
-        "environmental control data centre management fire safety server room",
-    r'\b(incident|incident management|incident response|security incident)\b':
-        "incident management response handling procedure",
-    r'\b(asset|asset management|it asset|hardware asset)\b':
-        "asset management IT assets inventory",
-    r'\b(password|password policy|user account|account management)\b':
-        "password policy user account access control",
-    r'\b(network|network security|firewall|vpn|network policy)\b':
-        "network security policy firewall VPN",
-    r'\b(backup|data backup|recovery|restore)\b':
-        "backup data recovery restore procedure",
-    r'\b(risk|risk assessment|risk management|risk treatment)\b':
-        "risk assessment management treatment ISMS",
+    r'\b(document number|doc no|reference number|ref no)\b':
+        "document number doc no reference number",
+    r'\b(procurement rules|procurement policy|procurement procedure|purchasing rules)\b':
+        "procurement rules policy procedure purchasing vendor selection",
+    r'\b(tender|rfq|request for quotation|rfp|request for proposal|bid|bidding)\b':
+        "tender RFQ RFP bid bidding quotation proposal",
+    r'\b(vendor|supplier|contractor|service provider)\b':
+        "vendor supplier contractor service provider",
+    r'\b(payment terms|payment schedule|invoice|payment conditions)\b':
+        "payment terms schedule invoice conditions due date",
+    r'\b(delivery|lead time|delivery period|delivery schedule)\b':
+        "delivery lead time period schedule",
+    r'\b(compliance|compliant|non-compliant|regulation|regulatory)\b':
+        "compliance regulation compliant requirements",
+    r'\b(contract|agreement|purchase order|po|work order)\b':
+        "contract agreement purchase order work order",
+    r'\b(threshold|limit|ceiling|maximum|minimum|cap)\b':
+        "threshold limit ceiling maximum minimum approval",
+    r'\b(eligibility|qualification|criteria|requirement)\b':
+        "eligibility qualification criteria requirement",
+    r'\b(evaluation|assessment|scoring|ranking|selection)\b':
+        "evaluation assessment scoring ranking selection criteria",
+    r'\b(warranty|guarantee|defect|liability)\b':
+        "warranty guarantee defect liability period",
+    r'\b(audit|internal audit|audit programme|audit schedule)\b':
+        "audit internal audit programme schedule procedure",
+    r'\b(key people|key personnel|stakeholders|who are the)\b':
+        "key people personnel roles responsibilities stakeholders",
+    r'\b(explain|describe|tell me about|overview|what are)\b':
+        "explain describe overview summary definition meaning",
 }
 
 def expand_query(question: str) -> str:
-    """Add synonym terms so BM25 and selector find the right article."""
     q_lower = question.lower()
     extras  = set()
     for pattern, synonyms in SYNONYM_MAP.items():
@@ -301,30 +308,16 @@ def expand_query(question: str) -> str:
 # ── Article keyword extractor ─────────────────────────────────────────────────
 
 def extract_article_text_for_bm25(fname: str, content: str) -> str:
-    """
-    Build text for BM25 indexing.
-    Filename + title + keywords boosted 3× for high relevance.
-    related_questions boosted 5× — this fixes vocabulary mismatch:
-    "explain isms" now matches "explain isms" in related_questions even if
-    the word "explain" never appears in the article body.
-    """
     title_match = re.search(r'title:\s*(.+)', content)
     title       = title_match.group(1).strip() if title_match else ""
-
-    kw_match = re.search(r'keywords:\s*(.+)', content)
-    keywords = kw_match.group(1).replace(',', ' ') if kw_match else ""
-
-    # NEW: extract related_questions field
-    rq_match = re.search(r'related_questions:\s*(.+?)(?=\n[a-z_]+:|---|\n#)', content, re.DOTALL)
-    related_q = rq_match.group(1).replace('\n', ' ').replace(',', ' ').strip() if rq_match else ""
-
-    fname_text = fname.replace('_', ' ').replace('.md', '')
-    body = re.sub(r'^---[\s\S]*?---\s*', '', content, count=1).strip()
-
-    # Boost hierarchy: filename+title (3×) < keywords (3×) < related_questions (5×)
-    boost_name = f"{fname_text} {title} {keywords} " * 3
-    boost_rq   = f"{related_q} " * 5   # highest boost — most natural language matches here
-
+    kw_match    = re.search(r'keywords:\s*(.+)', content)
+    keywords    = kw_match.group(1).replace(',', ' ') if kw_match else ""
+    rq_match    = re.search(r'related_questions:\s*(.+?)(?=\n[a-z_]+:|---|\n#)', content, re.DOTALL)
+    related_q   = rq_match.group(1).replace('\n', ' ').replace(',', ' ').strip() if rq_match else ""
+    fname_text  = fname.replace('_', ' ').replace('.md', '')
+    body        = re.sub(r'^---[\s\S]*?---\s*', '', content, count=1).strip()
+    boost_name  = f"{fname_text} {title} {keywords} " * 3
+    boost_rq    = f"{related_q} " * 5
     return f"{boost_rq}{boost_name}{body}"
 
 
@@ -332,50 +325,32 @@ def extract_article_text_for_bm25(fname: str, content: str) -> str:
 
 @st.cache_resource(show_spinner=False)
 def build_bm25_index():
-    """
-    Build BM25 index from all wiki articles.
-    Cached once per session. Returns (BM25Okapi, filenames_list).
-    """
     try:
         from rank_bm25 import BM25Okapi
     except ImportError:
-        st.warning("rank-bm25 not installed. Run: pip install rank-bm25")
         return None, []
-
     all_articles = load_all_articles()
     if not all_articles:
         return None, []
-
-    corpus    = []
-    filenames = []
+    corpus, filenames = [], []
     for fname, content in all_articles.items():
         text   = extract_article_text_for_bm25(fname, content)
         tokens = text.lower().split()
         corpus.append(tokens)
         filenames.append(fname)
-
     return BM25Okapi(corpus), filenames
 
 
 def bm25_search(query: str, bm25, filenames: list, top_k: int = 6) -> list:
-    """Return top_k article filenames by BM25 score for the query."""
-    if bm25 is None or not filenames:
-        return []
+    if bm25 is None or not filenames: return []
     expanded = expand_query(query)
     tokens   = expanded.lower().split()
     scores   = bm25.get_scores(tokens)
-    # Only return articles with positive score
     indices  = [i for i in np.argsort(scores)[::-1][:top_k] if scores[i] > 0]
     return [filenames[i] for i in indices]
 
 
-def reciprocal_rank_fusion(
-    llm_results: list,
-    bm25_results: list,
-    llm_weight:  float = 0.7,
-    bm25_weight: float = 0.3,   # increased BM25 weight from 0.2→0.3 for exact match boost
-) -> list:
-    """Merge two ranked lists. Returns unified ranked list."""
+def reciprocal_rank_fusion(llm_results, bm25_results, llm_weight=0.7, bm25_weight=0.3):
     scores = {}
     for rank, fname in enumerate(llm_results):
         scores[fname] = scores.get(fname, 0) + llm_weight  * (1 / (rank + 1))
@@ -384,62 +359,44 @@ def reciprocal_rank_fusion(
     return sorted(scores, key=scores.get, reverse=True)
 
 
-# ── Local cross-encoder reranker ──────────────────────────────────────────────
+# ── Cross-encoder reranker ────────────────────────────────────────────────────
 
-@st.cache_resource(show_spinner="Loading reranker (one-time)...")
+@st.cache_resource(show_spinner="Loading reranker (first time only)...")
 def load_reranker():
     """
-    Load cross-encoder/ms-marco-MiniLM-L-6-v2 once per session.
-    ~270MB download on first run, fully offline after.
+    Load cross-encoder reranker. Downloads on first run (~270MB), then cached.
+    NOTE: HF_HUB_OFFLINE is NOT set in this version — allows download.
     """
     try:
         from sentence_transformers import CrossEncoder
-        return CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2', max_length=512, local_files_only=True)
-    except Exception:
+        # No local_files_only — allows download on first run
+        return CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2', max_length=512)
+    except Exception as e:
         return None
 
 
 def rerank_articles(question: str, candidates: dict, top_k: int = MAX_FINAL_ARTICLES) -> dict:
-    """
-    Rerank candidate articles using local cross-encoder.
-    FIX: If top score is very low (< -5), reranker is unsure — return top_k+1
-    to avoid cutting off the right article.
-    Falls back to positional ordering if reranker unavailable.
-    """
     if len(candidates) <= top_k:
         return candidates
-
     reranker = load_reranker()
     if reranker is None:
         return dict(list(candidates.items())[:top_k])
-
     fnames   = list(candidates.keys())
     contents = list(candidates.values())
-
-    pairs = []
+    pairs    = []
     for fname, content in zip(fnames, contents):
-        body = re.sub(r'^---[\s\S]*?---\s*', '', content, count=1).strip()
-        # Use article title + first 500 chars of body for scoring
+        body    = re.sub(r'^---[\s\S]*?---\s*', '', content, count=1).strip()
         title_m = re.search(r'# (.+)', body)
         title   = title_m.group(1) if title_m else fname.replace('_', ' ')
         pairs.append((question, f"{title}\n{body[:500]}"))
-
     scores = reranker.predict(pairs)
-
-    ranked = sorted(
-        zip(fnames, contents, scores),
-        key=lambda x: x[2],
-        reverse=True
-    )
-
-    # If top score is very low, reranker is uncertain — return one extra article
-    top_score = ranked[0][2] if ranked else 0
+    ranked = sorted(zip(fnames, contents, scores), key=lambda x: x[2], reverse=True)
+    top_score  = ranked[0][2] if ranked else 0
     effective_k = top_k + 1 if top_score < -3 else top_k
-
     return {fname: content for fname, content, _ in ranked[:effective_k]}
 
 
-# ── Article metadata helpers ──────────────────────────────────────────────────
+# ── Article helpers ───────────────────────────────────────────────────────────
 
 def extract_source_pdfs(content: str) -> list:
     sources = []
@@ -455,19 +412,13 @@ def extract_source_pdfs(content: str) -> list:
 
 def prepare_article_block(fname: str, content: str) -> str:
     if KNOWLEDGE_MODE == "raw":
-        # Raw mode: content is direct OCR output with ## Page N markers
-        # Source PDF name = filename with .md → .pdf
         source_label = fname.replace('.md', '.pdf')
-        # Keep content as-is — exact PDF words, exact page markers
-        # Truncate to avoid huge prompts
         return (
             f"[SOURCE DOCUMENT: {source_label}]\n"
-            f"[Use EXACTLY '{source_label}' in all citations]\n"
-            f"[Page citations are marked as ## Page N in the content below]\n\n"
+            f"[Use EXACTLY '{source_label}' in all citations]\n\n"
             f"{content[:MAX_CHARS_PER_ARTICLE]}"
         )
     else:
-        # Wiki mode: compiled article with YAML frontmatter
         source_pdfs  = extract_source_pdfs(content)
         source_label = source_pdfs[0] if source_pdfs else fname.replace('.md', '.pdf')
         body = re.sub(r'^---[\s\S]*?---\s*', '', content, count=1).strip()
@@ -483,23 +434,13 @@ def prepare_article_block(fname: str, content: str) -> str:
 CIT_RE = re.compile(r'\[([^\[\]\n]{1,120}\.(?:pdf|PDF)[^\[\]\n]{0,40})\]')
 
 def strip_not_available_suffix(text: str) -> str:
-    """
-    LLMs sometimes give a correct answer and then append
-    'This information is not available in the current knowledge base.'
-    as a hedge. Strip it if real content already exists before it.
-    """
     marker = "This information is not available in the current knowledge base"
     idx = text.find(marker)
-    if idx == -1:
-        return text
-    # Only strip if there is actual content before the marker
+    if idx == -1: return text
     content_before = text[:idx].strip()
-    # If content before is substantial (>80 chars), the marker is spurious — remove it
     if len(content_before) > 80:
         return content_before.rstrip(".").rstrip() + "."
-    # Otherwise the answer really is "not available" — keep as is
     return text
-
 
 def clean_answer(text: str) -> str:
     text = re.sub(r'```[\s\S]*?```', '', text)
@@ -515,8 +456,8 @@ def extract_citations(text: str) -> list:
     seen, unique = set(), []
     for c in found:
         c = c.strip()
-        if c.lower().startswith('file.pdf'):      continue
-        if 'source_document' in c.lower():        continue
+        if c.lower().startswith('file.pdf'): continue
+        if 'source_document' in c.lower():  continue
         if c not in seen: seen.add(c); unique.append(c)
     return unique
 
@@ -561,8 +502,8 @@ def render_user_message(text: str):
     )
 
 def render_ai_message(raw_answer: str, citations: list):
-    stripped   = strip_not_available_suffix(raw_answer)
-    cleaned    = clean_answer(stripped)
+    stripped  = strip_not_available_suffix(raw_answer)
+    cleaned   = clean_answer(stripped)
     body_html = answer_to_html(cleaned)
     src_html  = ""
     if citations:
@@ -577,94 +518,89 @@ def render_ai_message(raw_answer: str, citations: list):
 
 # ── Prompts ───────────────────────────────────────────────────────────────────
 
-SELECTOR_PROMPT = """You are a document index navigator for BHEL's knowledge base.
+SELECTOR_PROMPT = """You are a document index navigator for an enterprise procurement knowledge base.
 Return ONLY a JSON array of the most relevant article filenames for the given question.
 
 SELECTION RULES:
 - Maximum 5 filenames. Include all articles that MIGHT contain the answer.
-- ALWAYS include "document_metadata.md" for ANY question about:
-  reviewer, reviewed by, approver, approved by, prepared by, author, auther,
-  revision, rev no, version, date of issue, document number, who signed, who authorized,
-  who issued, who prepared, who wrote, when was issued.
-- For audit/internal audit/audit programme/audit schedule/conduct audit/ISMS audit:
-  include articles with "audit" in the filename.
-- For policy questions: include articles with "policy" in the filename.
-- For roles/people/officer: include articles with "roles" or "organizational" in the filename.
-- For cloud/cloud strategy: include articles with "cloud" in the filename.
-- For email/mail: include articles with "email" in the filename.
-- For ISMS manual/ISMS policy: include articles with "isms_manual" or "isms_policy" in filename.
-- For data centre/data center/physical security/server room/environmental/fire safety/access control:
-  include articles with "dc", "data_cent", "datacent", or "physical" in filename.
-- For any topic not listed above: match the KEY NOUNS in the question against article filenames.
-  Example: "physical security data centre" → look for articles whose filename contains
-  "physical", "security", "data", "centre", "dc", "management".
+- For metadata questions (reviewer, approver, prepared by, revision, version, date):
+  always include "document_metadata.md"
+- For procurement rules, procedures, policy: include articles with "procurement" or "policy" in filename
+- For vendor questions: include articles with "vendor" in filename
+- For payment terms: include articles with "payment" in filename
+- For delivery: include articles with "delivery" in filename
+- For compliance, legal: include articles with "compliance" in filename
+- For eligibility, qualification: include articles with "eligibility" in filename
+- For evaluation, scoring: include articles with "evaluation" in filename
+- For contract terms: include articles with "contract" in filename
+- For audit: include articles with "audit" in filename
 - Never return empty array. If unsure, return ALL available filenames.
 - Return ONLY the JSON array. No explanation. No other text."""
 
-ANSWER_PROMPT = """You are a precise BHEL document assistant.
+# Base answer prompt
+ANSWER_PROMPT_BASE = """You are a precise enterprise procurement document assistant.
 Answer ONLY from the knowledge base content provided below.
 
 STRICT RULES:
-1. Answer exactly what was asked. No padding or extra sections.
+1. Answer exactly what was asked using ONLY information from the provided documents.
 
-2. SOURCE FILENAME:
-   Each content block starts with [SOURCE DOCUMENT: Filename.pdf].
-   Use that EXACT filename in every citation — never write "File.pdf" or "source_document".
+2. SOURCE FILENAME: Each content block starts with [SOURCE DOCUMENT: Filename.pdf].
+   Use that EXACT filename in every citation. Never write "File.pdf".
 
-3. PAGE NUMBERS:
-   The content contains page markers like "## Page 3" or "--- [File.pdf, p.3] ---".
-   Use the nearest page marker above each fact as the page number.
-   Cite as: [Filename.pdf, p.3]
-   If you cannot determine the page number, cite as [Filename.pdf].
-   NEVER invent or guess a page number.
+3. PAGE NUMBERS: Use page markers (## Page N or --- [File.pdf, p.N] ---) for citations.
+   Cite as: [Filename.pdf, p.N]. If page unknown, cite as [Filename.pdf].
+   NEVER invent page numbers.
 
-4. NOT FOUND RULE:
-   - If you found and answered: END your response. Do NOT add any disclaimer.
-   - If genuinely not found: say ONLY "This information is not available in the current knowledge base."
-   - NEVER append "not available" after giving an answer.
+4. NOT FOUND: If genuinely not in the documents, say ONLY:
+   "This information is not available in the current knowledge base."
+   NEVER append this disclaimer after giving an answer.
 
-5. FORMAT: Direct sentences. Bold key names/values. Bullets only for lists. No code blocks.
+5. FORMAT: Bold key values. Use bullets for lists. No code blocks."""
 
-6. TYPOS: Understand the intended meaning and answer correctly."""
+# Extended prompt for explanation queries
+ANSWER_PROMPT_EXPLAIN = ANSWER_PROMPT_BASE + """
+
+IMPORTANT — THIS IS AN EXPLANATION REQUEST:
+Provide a COMPREHENSIVE, WELL-STRUCTURED answer that covers:
+- Full context and background of the topic
+- All relevant sub-topics and components
+- Specific rules, thresholds, procedures mentioned in the documents
+- Examples or cases if present in the source
+- Key roles and responsibilities if mentioned
+- Step-by-step processes if applicable
+
+Use clear headings (##) to organize sections.
+Minimum 400 words. Be thorough — the user wants to deeply understand this topic."""
+
+def get_answer_config(question: str) -> tuple:
+    """Return (prompt, max_tokens) based on query type."""
+    if is_explanation_query(question):
+        return ANSWER_PROMPT_EXPLAIN, 2000   # long answer
+    return ANSWER_PROMPT_BASE, 800           # concise answer
 
 
 # ── Query pipeline ─────────────────────────────────────────────────────────────
 
 def llm_select_articles(question: str, all_articles: list) -> list:
-    """LLM semantic selector — returns ranked list of filenames.
-    FIX: Add /no_think prefix to disable Qwen3 thinking for this call.
-         Increase max_tokens to 300 so even if model thinks, JSON still fits.
-         Log warning if model output thinking instead of JSON (selector bug).
-    """
     expanded    = expand_query(question)
     user_prompt = (
-        "/no_think\n"   # Qwen3: disable thinking for this call — we need JSON only
+        "/no_think\n"
         f"Question: {expanded}\n\n"
         "Available articles:\n"
         + "\n".join(f"- {a}" for a in all_articles)
-        + "\n\nReturn a JSON array of relevant filenames. Output the JSON array only, nothing else."
+        + "\n\nReturn a JSON array of relevant filenames only."
     )
-    resp = call_llm(SELECTOR_PROMPT, user_prompt, max_tokens=300)  # was 80 — too small for thinking models
-
-    # Detect if model still output explanation instead of JSON
+    resp = call_llm(SELECTOR_PROMPT, user_prompt, max_tokens=300)
     if not resp.strip().startswith('['):
-        # Try to extract JSON array from anywhere in response
         m = re.search(r'\[.*?\]', resp, re.DOTALL)
-        if m:
-            resp = m.group()
-        else:
-            # Complete fallback — force-include rules + metadata
-            return []
-
+        if m: resp = m.group()
+        else: return []
     try:
         items = eval(resp.strip())
         valid = [f for f in items if isinstance(f, str) and f.endswith(".md")]
-        if valid:
-            return valid[:MAX_CANDIDATE_ARTICLES]
+        if valid: return valid[:MAX_CANDIDATE_ARTICLES]
     except Exception:
         pass
-
-    # Fallback — always try document_metadata first
     fallback = []
     if "document_metadata.md" in all_articles:
         fallback.append("document_metadata.md")
@@ -673,90 +609,54 @@ def llm_select_articles(question: str, all_articles: list) -> list:
 
 
 def force_include_articles(question: str, all_articles: list) -> list:
-    """
-    Rule-based article forcing — two strategies:
-    1. Explicit topic triggers mapped to filename patterns
-    2. Dynamic keyword matching: extract nouns from question, match against filenames
-       This auto-handles any new document type without hardcoding.
-    """
-    q = question.lower()
+    q      = question.lower()
     forced = []
 
-    # ── Strategy 1: Explicit triggers ─────────────────────────────────────────
-
-    # Metadata questions
-    metadata_triggers = [
-        'author', 'auther', 'reviewer', 'reviewed by', 'approver', 'approved by',
-        'prepared by', 'rev no', 'revision', 'version', 'date of issue', 'issued',
-        'who wrote', 'who issued', 'who prepared', 'when was', 'document number'
-    ]
+    metadata_triggers = ['author', 'reviewer', 'approver', 'prepared by', 'rev no',
+                         'revision', 'version', 'date of issue', 'document number']
     if any(t in q for t in metadata_triggers):
         if "document_metadata.md" in all_articles:
             forced.append("document_metadata.md")
 
-    # Audit articles
-    if any(t in q for t in ['audit', 'internal audit', 'audit programme', 'audit schedule']):
+    if any(t in q for t in ['audit', 'internal audit', 'audit programme']):
         forced.extend([a for a in all_articles if 'audit' in a.lower()])
 
-    # ISMS / manual articles
-    if any(t in q for t in ['isms', 'policy', 'manual', 'information security']):
-        forced.extend([a for a in all_articles
-                       if 'isms' in a.lower() or 'manual' in a.lower()][:2])
+    if any(t in q for t in ['procurement', 'purchasing', 'vendor selection']):
+        forced.extend([a for a in all_articles if 'procurement' in a.lower()][:3])
 
-    # Data centre / physical security
-    dc_triggers = [
-        'data cent', 'data center', 'dc management', 'physical security',
-        'server room', 'network room', 'noc room', 'environmental control',
-        'fire safety', 'access control', 'cctv', 'biometric', 'dc mgmt'
-    ]
-    if any(t in q for t in dc_triggers) or 'dc' in q.split():
-        forced.extend([a for a in all_articles
-                       if any(k in a.lower() for k in ['dc', 'data_cent', 'datacent', 'physical'])])
-
-    # ── Strategy 2: Dynamic keyword → filename matching ────────────────────────
-    # Catches any document topic without needing explicit rules per document
-    stopwords = {
-        'the', 'are', 'for', 'and', 'what', 'how', 'who', 'when', 'where',
-        'is', 'in', 'of', 'to', 'a', 'an', 'at', 'be', 'was', 'were',
-        'about', 'with', 'this', 'that', 'from', 'can', 'will', 'do',
-        'does', 'did', 'has', 'have', 'had', 'its', 'their', 'our'
-        'explain', 'describe', 'tell', 'give', 'list', 'show', 'define',
-        'rules', 'rule', 'guidelines', 'guideline', 'overview', 'meaning',
-    }
-    import re as _re
-    q_words = [w for w in _re.findall(r'[a-z]{3,}', q) if w not in stopwords]
-
+    # Dynamic keyword matching
+    stopwords = {'the','are','for','and','what','how','who','when','where','is',
+                 'in','of','to','a','an','at','be','was','were','about','with',
+                 'this','that','from','can','will','do','does','did','has','have',
+                 'had','its','their','explain','describe','tell','give','list','show'}
+    q_words = [w for w in re.findall(r'[a-z]{3,}', q) if w not in stopwords]
     for article in all_articles:
-        if article in forced:
-            continue
-        # data_centre_management.md → ['data', 'centre', 'management']
-        fname_words = _re.findall(r'[a-z]{3,}', article.lower().replace('.md', ''))
-        # 2+ query words overlap with filename words → force include
-        matches = sum(1 for qw in q_words
-                      if any(qw in fw or fw in qw for fw in fname_words))
+        if article in forced: continue
+        fname_words = re.findall(r'[a-z]{3,}', article.lower().replace('.md', ''))
+        matches = sum(1 for qw in q_words if any(qw in fw or fw in qw for fw in fname_words))
         if matches >= 2:
             forced.append(article)
 
-    return list(dict.fromkeys(forced))  # deduplicate preserving order
+    return list(dict.fromkeys(forced))
 
 
 def answer_from_wiki(question: str, articles: dict) -> str:
     if not articles:
         return "This information is not available in the current knowledge base."
 
+    prompt, max_tok = get_answer_config(question)
+
     articles_block = "\n\n---\n\n".join(
         prepare_article_block(fname, content)
         for fname, content in articles.items()
     )
-
     user_prompt = (
         "/no_think\n"
         f"Question: {question}\n\n"
         f"Knowledge base:\n{articles_block}\n\n"
-        "Answer directly. Use exact filename from [SOURCE DOCUMENT: ...] for citations. "
-        "No invented page numbers. No code blocks. No general knowledge."
+        "Answer using exact filenames for citations. No invented page numbers."
     )
-    return call_llm(ANSWER_PROMPT, user_prompt, max_tokens=QUERY_MAX_TOKENS)
+    return call_llm(prompt, user_prompt, max_tokens=max_tok)
 
 
 def query(question: str) -> tuple:
@@ -765,60 +665,31 @@ def query(question: str) -> tuple:
 
     index = get_index()
     if not index:
-        return "The knowledge base is not ready. Please contact your administrator.", [], []
+        return "The knowledge base is not ready. Please run compile.py first.", [], []
 
     all_articles = list_articles()
     if not all_articles:
         return "No documents have been indexed yet.", [], []
 
-    all_content = load_all_articles()
-
-    # ── Step 1: Force-include rule-based articles ─────────────────────────────
+    all_content  = load_all_articles()
     forced       = force_include_articles(question, all_articles)
-
-    # ── Step 2: LLM semantic selector ────────────────────────────────────────
     llm_results  = llm_select_articles(question, all_articles)
-
-    # ── Step 3: BM25 keyword search ──────────────────────────────────────────
     bm25, fnames = build_bm25_index()
     bm25_results = bm25_search(question, bm25, fnames, top_k=MAX_CANDIDATE_ARTICLES)
-
-    # ── Step 4: Reciprocal Rank Fusion ───────────────────────────────────────
-    fused = reciprocal_rank_fusion(llm_results, bm25_results)
-
-    # ── Step 5: Merge forced + fused (forced articles always included) ────────
+    fused        = reciprocal_rank_fusion(llm_results, bm25_results)
     candidate_names = list(dict.fromkeys(forced + fused))[:MAX_CANDIDATE_ARTICLES]
 
-    # ── Step 6: Load candidate article content ────────────────────────────────
-    candidates = {}
-    for fname in candidate_names:
-        if fname in all_content:
-            candidates[fname] = all_content[fname]
-
-    # ── Step 7: Cross-encoder reranking ──────────────────────────────────────
+    candidates = {fname: all_content[fname] for fname in candidate_names if fname in all_content}
     final_articles = rerank_articles(question, candidates, top_k=MAX_FINAL_ARTICLES)
-
-    # ── Step 8: LLM answer ───────────────────────────────────────────────────
-    answer = answer_from_wiki(question, final_articles)
-    answer = strip_not_available_suffix(answer)
+    answer         = answer_from_wiki(question, final_articles)
+    answer         = strip_not_available_suffix(answer)
 
     NOT_FOUND = "This information is not available in the current knowledge base"
 
-    # ── Step 9: Retry with all articles if first attempt failed ──────────────
-    # If the answer is "not available" but we haven't tried all articles yet,
-    # retry once with every article in the knowledge base.
-    # This is the safety net — catches all vocabulary mismatch failures.
     if NOT_FOUND in answer and len(all_content) > len(final_articles):
-        # Load all articles, take top MAX_CANDIDATE_ARTICLES by reranker score
-        all_candidates = {
-            fname: content
-            for fname, content in all_content.items()
-        }
-        all_reranked = rerank_articles(question, all_candidates,
-                                       top_k=MAX_FINAL_ARTICLES + 1)
+        all_reranked = rerank_articles(question, all_content, top_k=MAX_FINAL_ARTICLES + 1)
         retry_answer = answer_from_wiki(question, all_reranked)
         retry_answer = strip_not_available_suffix(retry_answer)
-        # Use retry answer if it's more informative than "not available"
         if NOT_FOUND not in retry_answer:
             answer = retry_answer
             final_articles = all_reranked
@@ -832,14 +703,14 @@ def query(question: str) -> tuple:
 
 with st.sidebar:
     st.markdown(
-        '<div class="sb-brand"><div class="sb-brand-title">◈ Documents</div></div>',
+        '<div class="sb-brand"><div class="sb-brand-title">◈ Processed Documents</div></div>',
         unsafe_allow_html=True
     )
     docs = get_uploaded_docs()
-    st.markdown('<div class="sb-label">Documents</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sb-label">Indexed Documents</div>', unsafe_allow_html=True)
     st.markdown(
         f'<div class="sb-stat"><div class="sb-stat-num">{len(docs)}</div>'
-        f'<div class="sb-stat-lbl">Documents uploaded</div></div>',
+        f'<div class="sb-stat-lbl">Documents processed</div></div>',
         unsafe_allow_html=True
     )
     for doc in docs:
@@ -849,7 +720,7 @@ with st.sidebar:
             unsafe_allow_html=True
         )
     st.markdown(
-        '<div class="sb-method">BM25 HYBRID · CROSS-ENCODER RERANK</div>',
+        '<div class="sb-method">BM25 HYBRID · RERANK · CONSTITUTIONAL AI</div>',
         unsafe_allow_html=True
     )
     st.markdown("<br>", unsafe_allow_html=True)
@@ -880,14 +751,13 @@ else:
 
 st.markdown(
     '<div class="kb-header"><div class="kb-logo">◈</div>'
-    '<div class="kb-title">BHEL Knowledge Base</div></div>',
+    '<div class="kb-title">Enterprise Compliance Intelligence Agent</div></div>',
     unsafe_allow_html=True
 )
 
-# ── Two-tab layout ────────────────────────────────────────────────────────────
+# ── Tabs ──────────────────────────────────────────────────────────────────────
 
-tab_labels = ["💬 Q&A Chat", "📋 Document Compare"]
-tab1, tab2 = st.tabs(tab_labels)
+tab1, tab2 = st.tabs(["💬 Q&A Chat", "📋 Document Compare"])
 
 # ════════════════════════════════════════════════════════════════════
 # TAB 1 — Q&A CHAT
@@ -899,11 +769,13 @@ with tab1:
     if not st.session_state.messages:
         st.markdown(
             '<div class="welcome"><div class="welcome-icon">◈</div>'
-            '<div class="welcome-title">What would you like to know?</div>'
-            '<span class="hint">Who is the reviewer?</span>'
-            '<span class="hint">How to conduct an internal audit?</span>'
-            '<span class="hint">What is the revision number?</span>'
-            '<span class="hint">Who is the author?</span>'
+            '<div class="welcome-title">Ask anything about your procurement documents</div>'
+            '<span class="hint">Explain the procurement rules</span>'
+            '<span class="hint">What are the vendor eligibility criteria?</span>'
+            '<span class="hint">What are the payment terms?</span>'
+            '<span class="hint">Who approved this document?</span>'
+            '<span class="hint">What is the delivery penalty clause?</span>'
+            '<span class="hint">Compare vendor evaluation criteria</span>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -914,24 +786,7 @@ with tab1:
         else:
             render_ai_message(msg["content"], msg.get("citations", []))
 
-    # JS fix: move stBottom out of tab container → body level → position:fixed works
-    st.markdown(
-        '<div id="chat-bottom-anchor"></div>'
-        '<script>'
-        '(function fixChatBar(){'
-        '  var bar=document.querySelector("[data-testid=\'stBottom\']");'
-        '  if(bar && bar.parentElement !== document.body){'
-        '    document.body.appendChild(bar);'
-        '  }'
-        '  var anchor=document.getElementById("chat-bottom-anchor");'
-        '  if(anchor){anchor.scrollIntoView({behavior:"smooth",block:"end"});}'
-        '  setTimeout(fixChatBar, 300);'  # re-run after Streamlit rerenders
-        '})();'
-        '</script>',
-        unsafe_allow_html=True
-    )
-
-    if question := st.chat_input("Ask anything about BHEL policies, processes, or documents..."):
+    if question := st.chat_input("Ask about procurement rules, vendor terms, compliance clauses..."):
         st.session_state.messages.append({"role": "user", "content": question})
         render_user_message(question)
 
@@ -958,5 +813,5 @@ with tab2:
     if HAS_COMPARE:
         render_compare_tab()
     else:
-        st.error("Document Compare module failed to load. Check app_compare.py and extractor.py are in the same folder.")
-        st.code("pip install openpyxl pymupdf pytesseract", language="bash")
+        st.error("Document Compare module failed to load. Check app_compare.py is in the same folder.")
+        st.code("pip install openpyxl pymupdf reportlab", language="bash")

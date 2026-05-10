@@ -1,15 +1,68 @@
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.Python
+
+# ── Virtual environments ───────────────────────────────────────────────────────
 venv/
 env/
+.venv/
+ENV/
 Lib/
 Scripts/
 Include/
+pyvenv.cfg
 
-__pycache__/
-*.pyc
+# ── Environment / secrets ──────────────────────────────────────────────────────
+.env
+.env.*
+*.env
+.streamlit/secrets.toml
 
+# ── Generated output files ─────────────────────────────────────────────────────
+comparison_report_*.pdf
+comparison_report_*.txt
+test_output.pdf
+test_*.py
+
+# ── IDE / editor ───────────────────────────────────────────────────────────────
 .idea/
 .vscode/
+*.sublime-project
+*.sublime-workspace
+.DS_Store
+Thumbs.db
+desktop.ini
 
+# ── Node (if any JS tooling) ───────────────────────────────────────────────────
 node_modules/
+npm-debug.log*
 
-.env
+# ── Logs ──────────────────────────────────────────────────────────────────────
+*.log
+logs/
+
+# ── Large uploaded documents (user data, not source) ──────────────────────────
+# Keep: documents/pd_brochure.pdf, documents/conduct_english.pdf (demo samples)
+# Ignore: any ISMS / confidential policy PDFs uploaded during use
+documents/ISMS-*.pdf
+documents/ISMS-*.md
+raw/ISMS-*.md
+raw/ISMS-*.pdf
+wiki/articles/isms-*.md
+
+# ── OS temp files ─────────────────────────────────────────────────────────────
+*.tmp
+*.bak
+*.swp
+*.swo
+~$*
+
+# ── Model cache (sentence-transformers downloads) ─────────────────────────────
+.cache/
+models/
+*.bin
+*.safetensors

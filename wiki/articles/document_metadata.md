@@ -1,39 +1,36 @@
 ---
-title: Document Metadata — Cloud Strategy
+title: Document Metadata — Procurement Manual
 category: metadata
-sources: [ISMS-02-AA-009(CloudStrategy).pdf]
-last_updated: 2026-05-02
-keywords: reviewer, reviewed by, approver, approved by, prepared by, author, revision, rev no, version, date of issue, document number, document title, effective date, valid from
+sources: [procurement-manual-english.pdf]
+last_updated: 2026-05-10
+keywords: document number, tender number, rfq number, po number, revision, version, date of issue, valid until, issued by, approved by, prepared by, reference number, document title, effective date
 related_questions:
-  - What is the purpose of the Cloud Strategy document for BHEL?
-  - Who prepared and approved the Cloud Strategy document?
-  - When was the Cloud Strategy document issued and when does it become effective?
-  - Which deployment models are covered in the Cloud Strategy?
-  - How does the Cloud Strategy address security considerations for cloud adoption?
-  - What is the revision history of the Cloud Strategy document?
-  - Who is responsible for reviewing the Cloud Strategy?
-  - Where can I find the detailed roadmap for migrating to the cloud as outlined in the strategy?
+  - What is the purpose of the United Nations Procurement Manual?
+  - How often is the Procurement Manual updated?
+  - What are the key principles of procurement outlined in the manual?
+  - Who is responsible for maintaining and updating the Procurement Manual?
+  - What is the role of the Procurement Division in the Office of Supply Chain Management?
+  - How does the manual ensure compliance with the UN's Financial Regulations and Rules?
+  - What is the significance of the document reference number DOS/2020.9 Amend 1?
+  - How can I access the latest version of the Procurement Manual online?
 
----
-
-# Document Metadata — Cloud Strategy
+# Document Metadata — Procurement Manual
 
 ## Document Identification
-- **Document Title**: Cloud Strategy [ISMS-02-AA-009(CloudStrategy).pdf, p.1]
-- **Document Number**: ISMS-02-AA-009 [ISMS-02-AA-009(CloudStrategy).pdf, p.1]
-- **Revision / Version**: 01 / 1.0 [ISMS-02-AA-009(CloudStrategy).pdf, p.1]
-- **Date of Issue**: 21st Oct 2024 [ISMS-02-AA-009(CloudStrategy).pdf, p.1]
-- **Effective Date**: 21st Oct 2024 [ISMS-02-AA-009(CloudStrategy).pdf, p.1]
+- **Document Title**: United Nations Procurement Manual [procurement-manual-english.pdf, p.1]
+- **Document / Tender / RFQ Number**: DOS/2020.9 Amend 1 [procurement-manual-english.pdf, p.1]
+- **Revision / Version**: Revised 30 June 2024 [procurement-manual-english.pdf, p.1]
+- **Date of Issue**: 30 June 2024 [procurement-manual-english.pdf, p.1]
+- **Valid Until / Closing Date**: Not specified in document [procurement-manual-english.pdf, p.1]
 
 ## Authorship & Approval
-- **Prepared By**: Inter‑unit CFT [ISMS-02-AA-009(CloudStrategy).pdf, p.1]
-- **Reviewed By**: Arvind Kumar Gupta, GM (CDT) [ISMS-02-AA-009(CloudStrategy).pdf, p.1]
-- **Approved By**: C V Rao, ED (CAPEX, SS&P and CDT) [ISMS-02-AA-009(CloudStrategy).pdf, p.1]
+- **Prepared By**: The Procurement Division in the Office of Supply Chain Management, Department of Operational Support [procurement-manual-english.pdf, p.2]
+- **Reviewed By**: Not specified in document [procurement-manual-english.pdf, p.1]
+- **Approved By**: Not specified in document [procurement-manual-english.pdf, p.1]
+- **Issuing Organization**: United Nations, Department of Operational Support, Office of Supply Chain Management [procurement-manual-english.pdf, p.1]
 
 ## Revision History
-| Revision No. | Version | Date of Issue | Notes |
-|--------------|---------|---------------|-------|
-| 01 | 1.0 | 21st Oct 2024 | Initial release [ISMS-02-AA-009(CloudStrategy).pdf, p.1] |
+The manual was amended on 30 June 2024 [procurement-manual-english.pdf, p.1], but a detailed revision history is not provided in the given pages [procurement-manual-english.pdf, p.1]
 
 ## Scope
-The document outlines the cloud strategy for Bharat Heavy Electricals Limited (BHEL), covering cloud deployment models, service models, migration steps, and security guidance to facilitate a transition to cloud environments. [ISMS-02-AA-009(CloudStrategy).pdf, p.2]
+The Procurement Manual details the UN Secretariat’s procurement procedures and processes, providing guidance for carrying out procurement activities effectively and efficiently in compliance with the UN’s Financial Regulations and Rules [procurement-manual-english.pdf, p.2]

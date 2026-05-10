@@ -1,14 +1,16 @@
-# config.py — BHEL Knowledge Base settings
+# config.py 
 
-# ── LM Studio ─────────────────────────────────────────────────────────────────
-LM_STUDIO_BASE_URL = "http://localhost:1234/v1"
-LM_STUDIO_API_KEY  = "lm-studio"
+import os
+from dotenv import load_dotenv
+load_dotenv()
 
-# Use your largest model for COMPILE — accuracy matters, runs once
-COMPILE_MODEL = "openai/gpt-oss-20b"      # change to match LM Studio model name
+LM_STUDIO_BASE_URL = "https://api.fireworks.ai/inference/v1"
+LM_STUDIO_API_KEY  = os.getenv("FIREWORKS_API_KEY")
+QUERY_MODEL        = "accounts/fireworks/models/qwen3-8b"
+COMPILE_MODEL      = "accounts/fireworks/models/llama-v3p3-70b-instruct"
 
-# Use your fastest model for QUERY — speed matters, runs every question
-QUERY_MODEL   = "qwen2.5-7b-instruct"     # change to match LM Studio model name
+# Reranker (FREE — runs locally on CPU, no API call needed)
+RERANKER_MODEL = "BAAI/bge-reranker-base"
 
 # ── Paths ──────────────────────────────────────────────────────────────────────
 DOCUMENTS_DIR = "./documents"
