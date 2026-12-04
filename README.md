@@ -1,6 +1,6 @@
 # 🏛️ Enterprise Compliance Intelligence Agent
 
-> **AI-powered multi-agent system for procurement document intelligence, vendor comparison, and policy compliance — built for the Anthropic Claude Hackathon 2025**
+> **AI-powered multi-agent system for procurement document intelligence, vendor comparison, and policy compliance**
 
 ![Python](https://img.shields.io/badge/Python-3.11-blue?logo=python)
 ![Streamlit](https://img.shields.io/badge/Streamlit-1.38-red?logo=streamlit)
@@ -254,11 +254,6 @@ Compliant vendors always ranked above non-compliant vendors.
 ```
 
 ---
-
-## 🏆 Hackathon Details
-
-**Event:** Anthropic Claude Hackathon 2025
-**Category:** Enterprise AI / Agentic Systems
 
 **Why this matters:**
 - Government and enterprise procurement worth trillions of dollars relies on manual document review
